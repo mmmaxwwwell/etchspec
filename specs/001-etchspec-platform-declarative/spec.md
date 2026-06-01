@@ -28,8 +28,8 @@ G-code.
 **Why this priority**: The engine is the heart of etchspec; everything else is a client
 of it. Determinism + preview is the irreducible MVP — without it there is no product.
 
-**Independent Test**: Run the engine on a sample project (no hardware) and assert the
-G-code matches a committed golden file and a preview PNG is produced.
+**Workflows**: W-MAKER-2 (preview + deterministic report), W-AGENT-2 (render parity),
+W-DEV-3 (golden catches nondeterminism). See [workflows.md](./workflows.md).
 
 ---
 
@@ -43,9 +43,8 @@ GRBL `error:`/`ALARM:` aborts the job safely.
 **Why this priority**: Sending jobs to the machine is the core action. Safety + live
 feedback are mandatory for a 48W laser.
 
-**Independent Test**: Stream a job through a **loopback/fake Transport** that emulates
-GRBL `ok`/`error` and assert the character-counting protocol, abort-on-error, and
-progress events behave correctly — no real hardware.
+**Workflows**: W-MAKER-5 (dry-run), W-MAKER-6 (frame), W-MAKER-7 (run + pause/resume/stop +
+abort-on-error), W-AGENT-4 (lifecycle via MCP). See [workflows.md](./workflows.md).
 
 ---
 
@@ -58,9 +57,8 @@ before running.
 **Why this priority**: Makes the platform usable day-to-day. Depends on the engine (US1)
 and job control (US2) but adds the human surface (project manager + jogger + preview).
 
-**Independent Test**: Drive the web server's REST+WS API (Playwright / mcp-browser)
-against a fake Transport: upload a bundle, list it, fetch its preview, issue jog
-commands, observe status over WebSocket.
+**Workflows**: W-MAKER-1 (upload), W-MAKER-3 (edit settings), W-MAKER-4 (jog/center),
+W-MAKER-9 (delete). See [workflows.md](./workflows.md).
 
 ---
 
@@ -74,8 +72,8 @@ locally-connected laser with no web UI.
 **Why this priority**: MCP parity is a constitutional principle. It also unlocks
 agent-generated projects (e.g. from OpenSCAD repos) and automated runs.
 
-**Independent Test**: Spawn each MCP server and call its tools over the real MCP
-protocol against a fake Transport; assert tool results match the equivalent REST calls.
+**Workflows**: W-AGENT-1 (authoring CRUD), W-AGENT-3 (standalone machine server),
+W-AGENT-6 (cross-surface job lock). See [workflows.md](./workflows.md).
 
 ---
 
