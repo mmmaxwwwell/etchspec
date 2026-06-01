@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://etchspec.dev/schemas/project/1/project.schema.json",
+  "title": "etchspec Project",
+  "description": "Declarative, code-first laser project (project.json). A project is a FOLDER containing this file plus an assets/ directory of PNG/JPG/SVG files. operations[] is ORDERED: array index == execution order (FR-003). Given the same project bytes and the same etchspec version, the engine renders byte-identical G-code (Principle I / FR-011). Implements FR-001..FR-004.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "machine", "operations"],
+  "properties": {
+    "schemaVersion": {
+      "description": "Project schema version (FR-002). For etchspec v1 this is the integer 1. Bumped (and migrated, Principle II) on any breaking change to this schema. Matches api.md wire shape (schemaVersion: 1).",
+      "const": 1
+    },
+    "name": {
+      "description": "Optional human-readable project name. Part of the project bytes (and therefore the source hash) but carries no render semantics of its own.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "description": "Optional free-text description.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "machine": { "$ref": "#/$defs/machine" },
+    "operations": {
+      "description": "Ordered list of operations. Array index = execution order (FR-003). May be empty: renders a valid zero-motion program (sending is a no-op with a warning, per spec edge cases).",
+      "type": "array",
+      "minItems": 0,
+      "items": { "$ref": "#/$defs/operation" }
+    }
+  },
+  "$defs": {
+    "machine": {
+      "title": "Machine / Bed reference",
+      "description": "The bed + spindle profile the project is authored against (FR-002). Mirrors the GRBL machine profile ($130/$131/$132 max travel and $30 spindle max). Drives soft-limit clamping (FR-013) and power%->S conversion at render time. Reference machine: Atomstack A40 Pro V2, 400x392x40 mm, S1000 = 100%.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bedX", "bedY", "bedZ", "spindleMax", "units"],
+      "properties": {
+        "profile": {
+          "description": "Optional named machine profile this bed reference was derived from, e.g. \"atomstack-a40-pro-v2\". Informational only; does not affect render output.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "bedX": {
+          "description": "Usable bed travel in X (mm). Reference machine = 400.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "bedY": {
+          "description": "Usable bed travel in Y (mm). Reference machine = 392.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "bedZ": {
+          "description": "Usable Z travel (mm). Reference machine = 40.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "spindleMax": {
+          "description": "GRBL spindle max ($30): the S value that corresponds to 100% laser power. Reference machine = 1000 (S1000 = 100%). power% -> S as round(power/100 * spindleMax).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "units": {
+          "description": "Coordinate units. v1 is millimeters only (the engine emits G21).",
+          "const": "mm"
+        }
+      }
+    },
+
+    "assetRef": {
+      "description": "Reference to an asset file by its path relative to the project's assets/ directory (e.g. \"logo.svg\", \"photos/cat.png\"). MUST resolve to an existing file under assets/ (verified by the loader, FR-004) and MUST NOT escape the project directory: no leading slash, no \"..\" segments, no backslashes, no NUL (FR-005). The pattern enforces the structural part; existence is a cross-entity constraint checked at load time.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\\\)[^\\u0000]+$"
+    },
+
+    "placement": {
+      "title": "Placement",
+      "description": "Where/how the asset is positioned on the bed. Deterministic affine placement: the engine applies scale, then rotation about the anchor, then translation by (x,y). Resulting geometry MUST stay within the bed (FR-013, enforced at render time).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "description": "X offset of the anchor point on the bed (mm). Resulting geometry must remain within [0, bedX] (soft-limit enforced at render time).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "y": {
+          "description": "Y offset of the anchor point on the bed (mm). Resulting geometry must remain within [0, bedY] (soft-limit enforced at render time).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "scale": {
+          "description": "Uniform scale factor applied before placement. 1.0 = native size (SVG user units = mm; raster sized by operation dpi).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "default": 1.0
+        },
+        "rotation": {
+          "description": "Rotation in degrees, applied about the anchor, counter-clockwise positive.",
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "default": 0
+        },
+        "anchor": {
+          "description": "Which point of the asset's bounding box the (x,y) offset and rotation are taken about. Optional; defaults to bottom-left (matches GRBL origin and api.md).",
+          "type": "string",
+          "enum": [
+            "top-left", "top-center", "top-right",
+            "center-left", "center", "center-right",
+            "bottom-left", "bottom-center", "bottom-right"
+          ],
+          "default": "bottom-left"
+        }
+      }
+    },
+
+    "power": {
+      "description": "Laser power as a percentage (0..100). Converted to a GRBL S value via round(power/100 * machine.spindleMax). 0 = laser off.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "speed": {
+      "description": "Feed rate in mm/min (the F word for cutting/engraving moves). Must be > 0.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100000
+    },
+    "passes": {
+      "description": "Number of times the operation's toolpath is repeated. Always present; trace/raster typically 1, cut frequently > 1.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 1
+    },
+
+    "operation": {
+      "title": "Operation",
+      "description": "A single render step (FR-003): place one asset and process it with a type-specific toolpath. Discriminated union on `type`. Common keys: asset, type, settings, placement. `settings` always carries power/speed/passes plus type-specific extras.",
+      "type": "object",
+      "required": ["asset", "type", "settings", "placement"],
+      "oneOf": [
+        {
+          "title": "engrave-raster operation",
+          "description": "Boustrophedon (back-and-forth) raster scan of a raster (PNG/JPG) asset; S modulated per pixel darkness x power; laser off on travels (FR-012).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset", "type", "settings", "placement"],
+          "properties": {
+            "id": { "$ref": "#/$defs/operationId" },
+            "asset": { "$ref": "#/$defs/assetRef" },
+            "type": { "const": "engrave-raster" },
+            "placement": { "$ref": "#/$defs/placement" },
+            "settings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["power", "speed", "passes", "dpi", "lineInterval"],
+              "properties": {
+                "power": { "$ref": "#/$defs/power" },
+                "speed": { "$ref": "#/$defs/speed" },
+                "passes": { "$ref": "#/$defs/passes" },
+                "dpi": {
+                  "description": "Resampling resolution (dots per inch) used to convert the raster to scan pixels. Higher = finer detail, slower job.",
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 2000
+                },
+                "lineInterval": {
+                  "description": "Distance between successive scan lines in mm (scan step in Y). Smaller = denser fill.",
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                },
+                "dither": {
+                  "description": "Dithering algorithm used to represent darkness as on/off dot density. \"none\" uses continuous S modulation (grayscale power). All algorithms are deterministic (no RNG).",
+                  "type": "string",
+                  "enum": ["none", "atkinson", "floyd-steinberg", "ordered"],
+                  "default": "none"
+                },
+                "grayscale": {
+                  "description": "How RGB(A) source pixels are reduced to a single 0..1 darkness used for power modulation.",
+                  "type": "string",
+                  "enum": ["luminance", "average", "red", "green", "blue"],
+                  "default": "luminance"
+                },
+                "overscan": {
+                  "description": "Extra travel distance (mm) added at each end of a scan line so the gantry reaches steady speed before the laser fires, avoiding edge over-burn. 0 disables overscan.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "default": 0
+                },
+                "maxPower": {
+                  "description": "Optional power ceiling (0..100) for the darkest pixels; lighter pixels scale below it. If omitted, `power` is the ceiling. Must be <= an explicit upper bound; cross-checked against `power` by the validator (maxPower >= power recommended).",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        },
+        {
+          "title": "cut operation",
+          "description": "Vector path follow of a vector (SVG) asset at cutting power/speed; configurable passes for thicker stock (FR-012).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset", "type", "settings", "placement"],
+          "properties": {
+            "id": { "$ref": "#/$defs/operationId" },
+            "asset": { "$ref": "#/$defs/assetRef" },
+            "type": { "const": "cut" },
+            "placement": { "$ref": "#/$defs/placement" },
+            "settings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["power", "speed", "passes"],
+              "properties": {
+                "power": { "$ref": "#/$defs/power" },
+                "speed": { "$ref": "#/$defs/speed" },
+                "passes": {
+                  "description": "Number of cutting passes over the path. For cut, passes is the primary depth control and is frequently > 1.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "default": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "title": "trace operation",
+          "description": "Vector path follow (score/outline) of a vector (SVG) asset at low power (FR-012). No type-specific extras beyond power/speed/passes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset", "type", "settings", "placement"],
+          "properties": {
+            "id": { "$ref": "#/$defs/operationId" },
+            "asset": { "$ref": "#/$defs/assetRef" },
+            "type": { "const": "trace" },
+            "placement": { "$ref": "#/$defs/placement" },
+            "settings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["power", "speed", "passes"],
+              "properties": {
+                "power": { "$ref": "#/$defs/power" },
+                "speed": { "$ref": "#/$defs/speed" },
+                "passes": { "$ref": "#/$defs/passes" }
+              }
+            }
+          }
+        },
+        {
+          "title": "engrave-vector-fill operation",
+          "description": "Hatch/offset fill of closed vector (SVG) shapes: fill the interior with parallel hatch lines at a given angle and spacing, then engrave (FR-012).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset", "type", "settings", "placement"],
+          "properties": {
+            "id": { "$ref": "#/$defs/operationId" },
+            "asset": { "$ref": "#/$defs/assetRef" },
+            "type": { "const": "engrave-vector-fill" },
+            "placement": { "$ref": "#/$defs/placement" },
+            "settings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["power", "speed", "passes", "hatchAngle", "hatchSpacing"],
+              "properties": {
+                "power": { "$ref": "#/$defs/power" },
+                "speed": { "$ref": "#/$defs/speed" },
+                "passes": { "$ref": "#/$defs/passes" },
+                "hatchAngle": {
+                  "description": "Angle of the hatch fill lines in degrees (0 = horizontal). Deterministic; not randomized.",
+                  "type": "number",
+                  "minimum": -360,
+                  "maximum": 360,
+                  "default": 0
+                },
+                "hatchSpacing": {
+                  "description": "Perpendicular distance between adjacent hatch lines in mm. Smaller = denser fill / darker engrave.",
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+
+    "operationId": {
+      "description": "Optional stable identifier for an operation (for UI/MCP references and job history). Does NOT affect render order; array index does.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    }
+  },
+
+  "examples": [
+    {
+      "schemaVersion": 1,
+      "name": "Maple coaster — logo + badge + border",
+      "description": "Raster-engrave a logo, vector-fill a badge, then cut the round border on a 90mm maple coaster.",
+      "machine": {
+        "profile": "atomstack-a40-pro-v2",
+        "bedX": 400,
+        "bedY": 392,
+        "bedZ": 40,
+        "spindleMax": 1000,
+        "units": "mm"
+      },
+      "operations": [
+        {
+          "id": "logo-engrave",
+          "asset": "logo.png",
+          "type": "engrave-raster",
+          "placement": { "x": 200, "y": 196, "scale": 1.0, "rotation": 0, "anchor": "center" },
+          "settings": {
+            "power": 35,
+            "speed": 3000,
+            "passes": 1,
+            "dpi": 300,
+            "lineInterval": 0.1,
+            "dither": "none",
+            "grayscale": "luminance",
+            "overscan": 2.5,
+            "maxPower": 60
+          }
+        },
+        {
+          "id": "badge-fill",
+          "asset": "badge.svg",
+          "type": "engrave-vector-fill",
+          "placement": { "x": 200, "y": 150, "scale": 1.0, "rotation": 0, "anchor": "center" },
+          "settings": {
+            "power": 45,
+            "speed": 2500,
+            "passes": 1,
+            "hatchAngle": 45,
+            "hatchSpacing": 0.2
+          }
+        },
+        {
+          "id": "border-cut",
+          "asset": "border.svg",
+          "type": "cut",
+          "placement": { "x": 200, "y": 196, "scale": 1.0, "rotation": 0, "anchor": "center" },
+          "settings": {
+            "power": 100,
+            "speed": 600,
+            "passes": 3
+          }
+        }
+      ]
+    }
+  ]
+}
