@@ -45,3 +45,5 @@ credentials.json
 
 # code-review-graph state (build artifacts, not the ignore policy)
 .code-review-graph/
+# code-review-graph auto-installed local tooling (not part of the project)
+.claude/skills/
