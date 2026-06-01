@@ -1,0 +1,7 @@
+# BEGIN code-review-graph managed (from flake.nix excludeDirs)
+reference/**
+dist/**
+build/**
+.astro/**
+test-logs/**
+# END code-review-graph managed

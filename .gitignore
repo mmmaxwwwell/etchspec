@@ -1,0 +1,47 @@
+# Spec-kit / agent artifacts
+test-logs/
+logs/
+validate/
+attempts/
+ci-debug/
+BLOCKED.md
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Direnv
+.direnv/
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
+
+# Python (reference prototype)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Nix
+result
+
+# Security baseline (public preset)
+*.pem
+*.key
+credentials.json
+
+# Databases
+*.sqlite
+*.sqlite3
+*.db
+
+# code-review-graph state (build artifacts, not the ignore policy)
+.code-review-graph/
